@@ -6,8 +6,10 @@ porta, banco, pasta de anexos nem worker.
 
 ## Como uma cópia é identificada
 
-O caminho absoluto da raiz da cópia vira um identificador (`<nome-da-pasta>-<6 caracteres do sha256 do caminho>`,
-ex.: `copia-b-caa3e0`). Dele saem:
+O caminho absoluto da raiz da cópia vira um identificador: o nome da pasta em minúsculas, só
+letras, dígitos e hífens, cortado em 20 caracteres, mais `-` e 6 caracteres do sha256 do caminho
+(a pasta `copia-b-teste` vira algo como `copia-b-teste-caa3e0`). Não adivinhe: a primeira linha
+de `./scripts/status.sh` mostra o da sua cópia. Dele saem:
 
 | O quê | Valor por cópia |
 |---|---|
@@ -58,6 +60,10 @@ e só cria os chamados de exemplo que ainda não existem. Rodar a subida N vezes
 só se a linha de comando do processo citar a raiz desta cópia (proteção contra pid reaproveitado
 e contra outra cópia). Depois roda `docker compose -p balcao-<id> down`. O volume do banco e os
 anexos ficam para a próxima subida; `--limpar` apaga os dois, mais os logs.
+
+O banco da cópia acumula o que os testes gravam: cada `./scripts/blackbox.sh` cria dezenas de
+chamados e usuários de teste, e o script avisa quantos chamados ficaram. Para voltar a ter só a
+seed (3 contas e 3 chamados): `./scripts/down.sh --limpar && ./scripts/up.sh`.
 
 ## Testes contra o banco
 

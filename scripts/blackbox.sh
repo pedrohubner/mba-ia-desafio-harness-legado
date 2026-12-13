@@ -11,4 +11,11 @@ if [ ! -d "$ROOT/blackbox/node_modules" ]; then
   (cd "$ROOT/blackbox" && npm ci --no-audit --no-fund --loglevel=error)
 fi
 info "Caixa-preta contra $api_url"
-cd "$ROOT/blackbox" && API_URL="$api_url" npm test -- "$@"
+rc=0
+(cd "$ROOT/blackbox" && API_URL="$api_url" npm test -- "$@") || rc=$?
+
+# A suíte grava no banco desta cópia. Avisa para ninguém estranhar a listagem depois.
+load_state
+total=$(docker exec "$(compose ps -q db)" psql -U balcao -d "$DB_NAME" -tAc 'select count(*) from "Ticket"' 2>/dev/null || echo '?')
+warn "o banco desta cópia agora tem $total chamados (a seed tem 3). Para voltar só à seed: ./scripts/down.sh --limpar && ./scripts/up.sh"
+exit "$rc"

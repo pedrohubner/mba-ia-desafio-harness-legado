@@ -34,4 +34,4 @@ existir (o script precisa ser executável e o `package.json` precisa ter o scrip
 relativo de `AGENTS.md`, `CLAUDE.md`, `README.md` e `docs/*.md` precisa resolver. Exemplo de
 violação em `kit-gates/violacoes/G14-doc-cita-comando-inexistente`.
 
-**Commit:** ver o commit "harness: gate G14" no `git log -- scripts/gates.mjs`.
+**Commit:** `f9e93cd` (harness: gate G14 confere AGENTS.md ...).

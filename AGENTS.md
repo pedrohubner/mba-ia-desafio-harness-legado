@@ -13,7 +13,8 @@ Este arquivo é o índice; o detalhe está nos links do fim.
 - `./scripts/down.sh`: derruba só esta cópia (`--limpar` apaga também banco e anexos).
 - `./scripts/gates.sh`: roda todos os gates e termina com uma linha `<ID> <arquivo> <detalhe>`
   por violação. `./scripts/gates.sh --only G1,G2` roda só as regras listadas.
-- `./scripts/blackbox.sh`: suíte caixa-preta contra a API desta cópia (o contrato HTTP).
+- `./scripts/blackbox.sh`: suíte caixa-preta contra a API desta cópia (o contrato HTTP). Ela grava
+  chamados no banco da cópia; `./scripts/down.sh --limpar && ./scripts/up.sh` volta só à seed.
 - `cd api && npm test`: só os testes unitários (não precisam de banco).
 
 Cada cópia tem as suas portas, o seu banco e a sua pasta de anexos (estado em `.balcao/`).
