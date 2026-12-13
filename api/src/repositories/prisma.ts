@@ -1,7 +1,10 @@
 import { PrismaClient } from '@prisma/client'
-import { env } from '../config/env'
 
-export const prisma = new PrismaClient({
-  datasources: { db: { url: env.DATABASE_URL } },
-  log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
-})
+export type Database = PrismaClient
+
+export function createPrismaClient(databaseUrl: string, nodeEnv: string): Database {
+  return new PrismaClient({
+    datasources: { db: { url: databaseUrl } },
+    log: nodeEnv === 'development' ? ['warn', 'error'] : ['error'],
+  })
+}

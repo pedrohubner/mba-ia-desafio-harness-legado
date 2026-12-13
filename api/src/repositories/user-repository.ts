@@ -1,11 +1,11 @@
-import { User } from '@prisma/client'
-import { prisma } from './prisma'
+import { Role, User } from '../domain/ticket'
+import { Database } from './prisma'
 
 export type NewUser = {
   name: string
   email: string
   passwordHash: string
-  role?: 'customer' | 'agent' | 'admin'
+  role?: Role
 }
 
 export interface UserRepository {
@@ -15,17 +15,17 @@ export interface UserRepository {
 }
 
 export class PrismaUserRepository implements UserRepository {
+  constructor(private readonly db: Database) {}
+
   findById(id: string) {
-    return prisma.user.findUnique({ where: { id } })
+    return this.db.user.findUnique({ where: { id } })
   }
 
   findByEmail(email: string) {
-    return prisma.user.findUnique({ where: { email } })
+    return this.db.user.findUnique({ where: { email } })
   }
 
   create(data: NewUser) {
-    return prisma.user.create({ data })
+    return this.db.user.create({ data })
   }
 }
-
-export const userRepository = new PrismaUserRepository()

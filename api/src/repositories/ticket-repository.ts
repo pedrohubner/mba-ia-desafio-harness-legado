@@ -1,32 +1,37 @@
-import { prisma } from './prisma'
-import { Ticket, TicketStatus } from '../domain/ticket'
+import { Ticket, TicketStatus, TicketWithDetails } from '../domain/ticket'
+import { Database } from './prisma'
 
 export type TicketFilter = {
   customerId?: string
   status?: TicketStatus
 }
 
+export type NewTicket = { title: string; description: string; customerId: string }
+
 export type TicketUpdate = Partial<Pick<Ticket, 'status' | 'assigneeId' | 'category' | 'priority' | 'triageStatus'>>
 
 export interface TicketRepository {
-  create(data: { title: string; description: string; customerId: string }): Promise<Ticket>
+  create(data: NewTicket): Promise<Ticket>
   findById(id: string): Promise<Ticket | null>
-  findByIdWithDetails(id: string): Promise<any | null>
+  findByIdWithDetails(id: string): Promise<TicketWithDetails | null>
   list(filter: TicketFilter, page: number, pageSize: number): Promise<{ items: Ticket[]; total: number }>
+  findPendingTriage(limit: number): Promise<Ticket[]>
   update(id: string, data: TicketUpdate): Promise<Ticket>
 }
 
 export class PrismaTicketRepository implements TicketRepository {
-  create(data: { title: string; description: string; customerId: string }) {
-    return prisma.ticket.create({ data })
+  constructor(private readonly db: Database) {}
+
+  create(data: NewTicket) {
+    return this.db.ticket.create({ data })
   }
 
   findById(id: string) {
-    return prisma.ticket.findUnique({ where: { id } })
+    return this.db.ticket.findUnique({ where: { id } })
   }
 
   findByIdWithDetails(id: string) {
-    return prisma.ticket.findUnique({
+    return this.db.ticket.findUnique({
       where: { id },
       include: {
         replies: {
@@ -39,24 +44,30 @@ export class PrismaTicketRepository implements TicketRepository {
   }
 
   async list(filter: TicketFilter, page: number, pageSize: number) {
-    const where: any = {}
+    const where: { customerId?: string; status?: TicketStatus } = {}
     if (filter.customerId) where.customerId = filter.customerId
     if (filter.status) where.status = filter.status
     const [items, total] = await Promise.all([
-      prisma.ticket.findMany({
+      this.db.ticket.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.ticket.count({ where }),
+      this.db.ticket.count({ where }),
     ])
     return { items, total }
   }
 
+  findPendingTriage(limit: number) {
+    return this.db.ticket.findMany({
+      where: { triageStatus: 'pending' },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    })
+  }
+
   update(id: string, data: TicketUpdate) {
-    return prisma.ticket.update({ where: { id }, data })
+    return this.db.ticket.update({ where: { id }, data })
   }
 }
-
-export const ticketRepository = new PrismaTicketRepository()

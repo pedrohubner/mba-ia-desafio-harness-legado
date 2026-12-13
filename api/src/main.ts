@@ -1,7 +1,10 @@
-import { app } from './http/app'
+import { loadConfig } from './config/env'
+import { buildContainer } from './container'
+import { createApp } from './http/app'
 
-const port = process.env.PORT || 4000
+const config = loadConfig()
+const app = createApp(buildContainer(config), { corsOrigin: config.corsOrigin, jwtSecret: config.jwtSecret })
 
-app.listen(port, () => {
-  console.log(`API rodando em http://localhost:${port}`)
+app.listen(config.port, () => {
+  console.log(`API rodando na porta ${config.port} (CORS liberado para ${config.corsOrigin})`)
 })

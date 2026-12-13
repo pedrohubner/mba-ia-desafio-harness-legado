@@ -1,48 +1,52 @@
-import fs from 'fs'
-import path from 'path'
-import crypto from 'crypto'
-import type { Request } from 'express'
-import { HttpError } from '../http/errors'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { FileTooLargeError, NotFoundError, UnsupportedTypeError, ValidationError } from '../domain/errors'
 import { CurrentUser } from '../domain/ticket'
 import { AttachmentRepository } from '../repositories/attachment-repository'
-import { TicketService } from './ticket-service'
-
-const uploadDir = process.env.UPLOAD_DIR || '/tmp/balcao/uploads'
+import { TicketFinder } from './ticket-service'
 
 const MAX_SIZE = 5 * 1024 * 1024
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'application/pdf', 'text/plain']
 
+// Arquivo recebido no upload, independente de quem fez o parse da requisição.
+export type UploadedFile = {
+  originalName: string
+  mimeType: string
+  size: number
+  content: Buffer
+}
+
 export class AttachmentService {
   constructor(
     private attachments: AttachmentRepository,
-    private tickets: TicketService,
+    private tickets: TicketFinder,
+    private uploadDir: string,
   ) {}
 
-  async upload(req: Request, ticketId: string) {
-    const user: CurrentUser = (req as any).user
+  async upload(user: CurrentUser, ticketId: string, file: UploadedFile | undefined) {
     await this.tickets.getById(user, ticketId)
 
-    const file = req.file
     if (!file) {
-      throw new HttpError(422, 'validation_error', 'Envie o arquivo no campo file')
+      throw new ValidationError('Envie o arquivo no campo file')
     }
     if (file.size > MAX_SIZE) {
-      throw new HttpError(413, 'file_too_large', 'O arquivo pode ter no máximo 5 MB')
+      throw new FileTooLargeError('O arquivo pode ter no máximo 5 MB')
     }
-    if (!ALLOWED_TYPES.includes(file.mimetype)) {
-      throw new HttpError(415, 'unsupported_type', 'Tipo de arquivo não suportado')
+    if (!ALLOWED_TYPES.includes(file.mimeType)) {
+      throw new UnsupportedTypeError('Tipo de arquivo não suportado')
     }
 
-    fs.mkdirSync(uploadDir, { recursive: true })
-    const storedName = crypto.randomUUID() + path.extname(file.originalname)
-    fs.writeFileSync(path.join(uploadDir, storedName), file.buffer)
+    fs.mkdirSync(this.uploadDir, { recursive: true })
+    const storedName = crypto.randomUUID() + path.extname(file.originalName)
+    fs.writeFileSync(path.join(this.uploadDir, storedName), file.content)
 
     return this.attachments.create({
       ticketId,
       uploaderId: user.id,
-      originalName: file.originalname,
+      originalName: file.originalName,
       storedName,
-      mimeType: file.mimetype,
+      mimeType: file.mimeType,
       sizeBytes: file.size,
     })
   }
@@ -50,13 +54,13 @@ export class AttachmentService {
   async getForDownload(user: CurrentUser, attachmentId: string) {
     const attachment = await this.attachments.findById(attachmentId)
     if (!attachment) {
-      throw new HttpError(404, 'not_found', 'Anexo não encontrado')
+      throw new NotFoundError('Anexo não encontrado')
     }
     try {
       await this.tickets.getById(user, attachment.ticketId)
-    } catch (err) {
-      throw new HttpError(404, 'not_found', 'Anexo não encontrado')
+    } catch {
+      throw new NotFoundError('Anexo não encontrado')
     }
-    return { attachment, filePath: path.join(uploadDir, attachment.storedName) }
+    return { attachment, filePath: path.join(this.uploadDir, attachment.storedName) }
   }
 }
