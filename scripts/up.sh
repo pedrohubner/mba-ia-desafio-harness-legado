@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Sobe ESTA cópia do Balcão inteira: dependências, hook do Git, Postgres próprio, migrations,
+# seed, API, worker de triagem e front, cada um numa porta livre. Pode rodar de novo sem
+# derrubar antes: reaproveita as portas, reinicia os processos e não duplica a seed.
+#
+# Uso: ./scripts/up.sh          Derrubar: ./scripts/down.sh
+set -euo pipefail
+. "$(dirname "$0")/lib/common.sh"
+
+require_node
+require_docker
+mkdir -p "$STATE_DIR" "$LOG_DIR" "$UPLOAD_DIR"
+
+# Trava global enquanto escolhe portas e sobe processos, para duas cópias subindo ao mesmo
+# tempo não pegarem a mesma porta.
+LOCK="${TMPDIR:-/tmp}/balcao-up.lock"
+for _ in $(seq 1 600); do
+  if mkdir "$LOCK" 2>/dev/null; then
+    echo $$ >"$LOCK/pid"
+    break
+  fi
+  holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
+  sleep 0.5
+done
+[ -d "$LOCK" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || die "outra subida do Balcão está em andamento ($LOCK)"
+trap 'rm -rf "$LOCK"' EXIT
+
+info "Cópia $SLUG em $ROOT"
+load_state
+
+# 1. Processos de uma subida anterior desta cópia: reinicia do zero.
+stop_app_processes
+save_state
+
+# 2. Dependências, só quando o package-lock.json mudou. npm ci respeita o lockfile como está.
+install_deps() {
+  local pkg=$1 marker="$ROOT/$1/node_modules/.balcao-lock" sum
+  sum=$(node "$HELPERS" hash "$(cat "$ROOT/$pkg/package-lock.json")")
+  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$sum" ]; then
+    return 0
+  fi
+  info "Instalando dependências de $pkg/ (npm ci)"
+  (cd "$ROOT/$pkg" && npm ci --no-audit --no-fund --loglevel=error >"$LOG_DIR/npm-$pkg.log" 2>&1) ||
+    die "npm ci falhou em $pkg/. Veja $LOG_DIR/npm-$pkg.log"
+  echo "$sum" >"$marker"
+}
+install_deps api
+install_deps web
+(cd "$ROOT/api" && ./node_modules/.bin/prisma generate >"$LOG_DIR/prisma-generate.log" 2>&1) ||
+  die "prisma generate falhou. Veja $LOG_DIR/prisma-generate.log"
+
+# 3. Hook de pre-commit (gates de tipo, lint e o resto) ativo neste repositório.
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git -C "$ROOT" config core.hooksPath .githooks
+fi
+
+# 4. Portas. O banco reaproveita a porta do container desta cópia se ele já estiver de pé.
+running_db_port=$(compose port db 5432 2>/dev/null | tail -1 | sed -E 's/.*:([0-9]+)$/\1/' || true)
+if [ -n "$running_db_port" ]; then
+  DB_PORT=$running_db_port
+else
+  DB_PORT=$(node "$HELPERS" port-pick "$DB_PORT" 5432 100) || die "sem porta livre para o Postgres"
+fi
+API_PORT=$(node "$HELPERS" port-pick "$API_PORT" 4000 100 "$DB_PORT") || die "sem porta livre para a API"
+WEB_PORT=$(node "$HELPERS" port-pick "$WEB_PORT" 5173 100 "$DB_PORT" "$API_PORT") || die "sem porta livre para o front"
+save_state
+
+DATABASE_URL="postgresql://balcao:balcao@localhost:$DB_PORT/$DB_NAME"
+API_URL="http://localhost:$API_PORT"
+WEB_URL="http://localhost:$WEB_PORT"
+# Exportadas porque o Prisma e o --env-file do Node dão preferência ao que já está no ambiente:
+# um PORT ou DATABASE_URL esquecido no shell não pode desviar esta cópia.
+export DATABASE_URL PORT=$API_PORT CORS_ORIGIN=$WEB_URL UPLOAD_DIR VITE_API_URL=$API_URL
+
+# 5. Configuração desta cópia. O api/.env nasce do .env.example; as chaves abaixo são desta
+# cópia e são regravadas a cada subida. As demais (AI_MODE, OPENAI_API_KEY...) ficam como estão.
+[ -f "$ROOT/api/.env" ] || cp "$ROOT/api/.env.example" "$ROOT/api/.env"
+node "$HELPERS" env-set "$ROOT/api/.env" \
+  "DATABASE_URL=$DATABASE_URL" \
+  "DATABASE_URL_TEST=postgresql://balcao:balcao@localhost:$DB_PORT/balcao_test" \
+  "PORT=$API_PORT" \
+  "CORS_ORIGIN=$WEB_URL" \
+  "UPLOAD_DIR=$UPLOAD_DIR"
+node "$HELPERS" env-set "$ROOT/web/.env.local" "VITE_API_URL=$API_URL"
+
+# 6. Postgres desta cópia, migrations e seed (idempotente).
+info "Subindo o Postgres ($COMPOSE_PROJECT, porta $DB_PORT)"
+BALCAO_DB_PORT=$DB_PORT BALCAO_DB_NAME=$DB_NAME compose up -d --wait >"$LOG_DIR/compose.log" 2>&1 ||
+  die "o Postgres não subiu. Veja $LOG_DIR/compose.log"
+info "Aplicando migrations e seed"
+(cd "$ROOT/api" && ./node_modules/.bin/prisma migrate deploy >"$LOG_DIR/migrate.log" 2>&1) ||
+  die "as migrations falharam. Veja $LOG_DIR/migrate.log"
+(cd "$ROOT/api" && ./node_modules/.bin/tsx --env-file=.env prisma/seed.ts >"$LOG_DIR/seed.log" 2>&1) ||
+  die "a seed falhou. Veja $LOG_DIR/seed.log"
+
+# 7. API, worker e front, cada um no seu grupo de processos (o down.sh encerra o grupo).
+start() {
+  local name=$1 cwd=$2 cmd
+  shift 2
+  cmd=$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- "$@")
+  : >"$LOG_DIR/$name.log"
+  BALCAO_SPAWN=$cmd node "$HELPERS" spawn "$LOG_DIR/$name.log" "$cwd"
+}
+info "Subindo API, worker e front"
+API_PID=$(start api "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/main.ts")
+WORKER_PID=$(start worker "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/jobs/triage-worker.ts")
+WEB_PID=$(start web "$ROOT/web" "$ROOT/web/node_modules/.bin/vite" --port "$WEB_PORT" --strictPort)
+save_state
+
+fail_with_log() {
+  warn "$1"
+  tail -n 20 "$LOG_DIR/$2.log" >&2 || true
+  die "subida incompleta. Logs em $LOG_DIR/ (derrube com ./scripts/down.sh)"
+}
+node "$HELPERS" wait-http "$API_URL/api/health" 90 || fail_with_log "a API não respondeu em $API_URL/api/health" api
+node "$HELPERS" wait-http "$WEB_URL/" 90 || fail_with_log "o front não respondeu em $WEB_URL" web
+for _ in $(seq 1 60); do
+  grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" 2>/dev/null && break
+  sleep 0.5
+done
+owned_pid "$WORKER_PID" && grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" ||
+  fail_with_log "o worker não subiu" worker
+
+cat <<EOF
+
+Balcão no ar (cópia $SLUG)
+  Front:   $WEB_URL
+  API:     $API_URL   (saúde: $API_URL/api/health)
+  Banco:   $DATABASE_URL
+           container do projeto Docker $COMPOSE_PROJECT
+  Anexos:  $UPLOAD_DIR
+  Worker:  pid $WORKER_PID, triagem com IA $(grep -E '^AI_MODE=' "$ROOT/api/.env" | cut -d= -f2 | grep . || echo fake)
+  Logs:    $LOG_DIR/
+  Contas:  admin@balcao.dev / Admin@123, agente@balcao.dev / Agente@123, cliente@balcao.dev / Cliente@123
+
+  Caixa-preta contra esta cópia: ./scripts/blackbox.sh    Derrubar: ./scripts/down.sh
+EOF

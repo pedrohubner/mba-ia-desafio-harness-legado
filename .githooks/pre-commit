@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Hook de pre-commit do Balcão. ./scripts/up.sh ativa com `git config core.hooksPath .githooks`.
+#
+# Roda os gates antes de cada commit e BLOQUEIA o commit se algum falhar. Entre eles:
+#   G1 tipos: tsc --noEmit em api/ e web/
+#   G2 lint:  eslint --no-inline-config --max-warnings 0 em api/ e web/
+# e também G3 (testes unitários) a G13 (camadas, env, ciclos, código morto, regras próprias).
+# Os gates olham a árvore de trabalho inteira, não só o que está no stage.
+# Regras: docs/gates.md
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+if [ ! -x api/node_modules/.bin/tsc ] || [ ! -x web/node_modules/.bin/eslint ]; then
+  echo "pre-commit: dependências não instaladas. Rode ./scripts/up.sh antes de commitar." >&2
+  exit 1
+fi
+
+if ! node scripts/gates.mjs; then
+  echo >&2
+  echo "pre-commit: commit bloqueado pelos gates acima. Corrija as violações (não use --no-verify)." >&2
+  exit 1
+fi
