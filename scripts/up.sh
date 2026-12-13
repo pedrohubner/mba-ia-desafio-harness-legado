@@ -11,21 +11,6 @@ require_node
 require_docker
 mkdir -p "$STATE_DIR" "$LOG_DIR" "$UPLOAD_DIR"
 
-# Trava global enquanto escolhe portas e sobe processos, para duas cópias subindo ao mesmo
-# tempo não pegarem a mesma porta.
-LOCK="${TMPDIR:-/tmp}/balcao-up.lock"
-for _ in $(seq 1 600); do
-  if mkdir "$LOCK" 2>/dev/null; then
-    echo $$ >"$LOCK/pid"
-    break
-  fi
-  holder=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
-  sleep 0.5
-done
-[ -d "$LOCK" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || die "outra subida do Balcão está em andamento ($LOCK)"
-trap 'rm -rf "$LOCK"' EXIT
-
 info "Cópia $SLUG em $ROOT"
 load_state
 
@@ -54,6 +39,21 @@ install_deps web
 if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git -C "$ROOT" config core.hooksPath .githooks
 fi
+
+# Trava global da escolha das portas até os processos estarem de pé, para duas cópias subindo
+# ao mesmo tempo não pegarem a mesma porta. Fica depois do npm ci, que pode demorar.
+LOCK="${TMPDIR:-/tmp}/balcao-up.lock"
+for _ in $(seq 1 600); do
+  if mkdir "$LOCK" 2>/dev/null; then
+    echo $$ >"$LOCK/pid"
+    break
+  fi
+  holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
+  sleep 0.5
+done
+[ -d "$LOCK" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || die "outra subida do Balcão está em andamento ($LOCK)"
+trap 'rm -rf "$LOCK"' EXIT
 
 # 4. Portas. O banco reaproveita a porta do container desta cópia se ele já estiver de pé.
 running_db_port=$(compose port db 5432 2>/dev/null | tail -1 | sed -E 's/.*:([0-9]+)$/\1/' || true)

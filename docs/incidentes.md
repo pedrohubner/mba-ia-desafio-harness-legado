@@ -57,8 +57,8 @@ confere a linha de base e cada regra depois de qualquer mudança de configuraç�
 ## 4. Agente novo estranhou o banco sujo e um exemplo inventado na documentação
 
 **O que aconteceu.** Para testar o harness, um agente novo, que recebeu só uma tarefa e o
-`AGENTS.md`, implementou um filtro de prioridade numa worktree separada (`copia-b-teste`, commit
-`4fa88bb` na branch `harness-b`, que não vai para a `main`). Os gates e a caixa-preta passaram de
+`AGENTS.md`, implementou um filtro de prioridade numa worktree separada (`copia-b-teste`, numa branch
+local descartável que não foi publicada). Os gates e a caixa-preta passaram de
 primeira, mas ele relatou duas coisas. A listagem tinha 60 chamados, e não os 3 da seed, porque
 execuções anteriores da caixa-preta tinham gravado no banco da cópia, e nada avisava disso.
 Além do link quebrado do incidente 2, o `docs/ambiente.md` dava `copia-b-caa3e0` como exemplo de

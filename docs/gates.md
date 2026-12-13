@@ -76,6 +76,10 @@ cada endereço fixo virou conflito (o front da cópia B falava com a API da A, e
 duas cópias se misturavam). Endereço é configuração: só pode existir em `api/src/config/` e
 `web/src/config/`, que recebem os valores da cópia pelo `up.sh`.
 
+A busca é por texto e de propósito larga: os números 4000, 5173 e 5432 acusam mesmo fora de uma
+URL. Se um deles for regra de negócio (um limite de tamanho, por exemplo), dê nome à constante
+com outro valor ou derive o número; não tire o arquivo da verificação.
+
 **Exemplos de violação:** `kit-gates/violacoes/G11-a-api-fixa-no-front` (URL da API no front) e
 `kit-gates/violacoes/G11-b-pasta-fixa-no-servico` (pasta em `/tmp` num serviço).
 

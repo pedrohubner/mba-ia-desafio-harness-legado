@@ -65,7 +65,7 @@ function parseJson(text) {
 
 function toolFailure(rule, pkg, result, what) {
   const tail = `${result.stderr}\n${result.stdout}`.trim().split('\n').slice(-3).join(' | ')
-  return { rule, file: pkg, detail: `${what} não rodou: ${tail.slice(0, 300)}` }
+  return { rule, file: pkg, detail: `${what} não rodou: ${tail.slice(0, 300)}`, toolFailure: true }
 }
 
 function walk(dir, out = []) {
@@ -145,7 +145,14 @@ async function depcruise(pkg, targets) {
   return { ms: r.ms, violations }
 }
 
-const KNIP_DEP_TYPES = ['dependencies', 'devDependencies', 'optionalPeerDependencies', 'unlisted', 'binaries', 'unresolved']
+const KNIP_DEP_TYPES = {
+  dependencies: 'dependência declarada sem uso',
+  devDependencies: 'devDependency declarada sem uso',
+  optionalPeerDependencies: 'peerDependency opcional sem uso',
+  unlisted: 'usada mas não declarada no package.json',
+  binaries: 'binário usado mas não declarado',
+  unresolved: 'import que não resolve',
+}
 const KNIP_EXPORT_TYPES = ['exports', 'types', 'nsExports', 'nsTypes', 'enumMembers', 'namespaceMembers', 'duplicates']
 
 async function knip(pkg) {
@@ -157,8 +164,8 @@ async function knip(pkg) {
     const file = rel(pkg, issue.file)
     for (const f of [].concat(report.files || [])) if (f === issue.file) violations.push({ rule: 'G10', file, detail: 'arquivo sem uso' })
     if (Array.isArray(issue.files) && issue.files.length) violations.push({ rule: 'G10', file, detail: 'arquivo sem uso' })
-    for (const type of KNIP_DEP_TYPES) {
-      for (const item of issue[type] || []) violations.push({ rule: 'G10', file, detail: `${item.name} (${type} sem uso)` })
+    for (const [type, label] of Object.entries(KNIP_DEP_TYPES)) {
+      for (const item of issue[type] || []) violations.push({ rule: 'G10', file, detail: `${item.name} (${label})` })
     }
     for (const type of KNIP_EXPORT_TYPES) {
       for (const item of issue[type] || []) {
@@ -340,7 +347,8 @@ const results = await pool(selected, 4, async (check) => {
   } catch (err) {
     result = { ms: 0, violations: [{ rule: check.rules[0], file: '-', detail: `erro no gate: ${err.message}` }] }
   }
-  if (only) result.violations = result.violations.filter((v) => only.has(v.rule))
+  // Ferramenta que não rodou reprova sempre, mesmo com --only de outra regra da mesma verificação.
+  if (only) result.violations = result.violations.filter((v) => v.toolFailure || only.has(v.rule))
   const mark = result.violations.length ? 'FALHOU' : 'ok'
   console.log(`[${mark}] ${check.name} (${(result.ms / 1000).toFixed(1)}s)${result.violations.length ? `: ${result.violations.length} violação(ões)` : ''}`)
   if (verbose) for (const v of result.violations) console.log(`        ${v.rule} ${v.file}  ${v.detail}`)
