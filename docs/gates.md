@@ -30,6 +30,7 @@ embaixo de cada verificação. O hook `.githooks/pre-commit` roda o comando inte
 | G11 | Nenhum endereço fixo (host local, portas 4000/5173/5432, `/tmp`) em `api/src/` e `web/src/` fora de `config/` | busca de texto em `scripts/gates.mjs` |
 | G12 | Nenhum comentário de supressão em `api/` e `web/` | busca de texto + `@typescript-eslint/ban-ts-comment` |
 | G13 | `api/src/domain/` não importa nada de fora de `api/src/domain/` | dependency-cruiser |
+| G14 | `AGENTS.md` com no máximo 60 linhas, todo caminho e comando citado nele existe, todo link relativo de `AGENTS.md`, `CLAUDE.md`, `README.md` e `docs/*.md` resolve | `scripts/gates.mjs` (lê os .md, confere o disco e os `package.json`) |
 
 A única exceção em todas as configurações é a que define a regra (`config/` na G5 e na G11).
 Nenhuma configuração tem `ignore`/`exclude` de arquivos de `api/src/` ou `web/src/`.
@@ -100,6 +101,21 @@ importa `domain/`.
 **Exemplo de violação:** `kit-gates/violacoes/G13-dominio-importa-servico` (tipo de domínio
 apontando para `TicketService`).
 
+### G14: a documentação para agentes não mente
+
+**Motivação.** O `CLAUDE.md` herdado mandava rodar `npm run migrate`, que não existe, e citava
+pastas que não existem. Este harness repetiu o erro: o `AGENTS.md` e o README passaram a citar
+`docs/incidentes.md` antes de o arquivo existir, e o commit passou (ver
+[incidentes](incidentes.md)). Documento não é verificado por compilador, então virou gate: o
+`AGENTS.md` tem no máximo 60 linhas; todo trecho entre crases que começa por uma pasta do
+repositório ou termina em `.md` precisa existir (ou ser gerado pelo `up.sh`, isto é, ignorado pelo
+git); todo `./scripts/...` precisa existir e ser executável; todo `npm test` ou `npm run x` precisa
+de `cd pasta &&` e do script no `package.json` dessa pasta; todo link relativo nos `.md` da raiz e
+de `docs/` precisa resolver.
+
+**Exemplo de violação:** `kit-gates/violacoes/G14-doc-cita-comando-inexistente` (nota em `docs/`
+com link para `scripts/migrate.sh` e `api/src/controllers/`).
+
 ### Como aplicar os exemplos
 
 Os exemplos estão no formato do `kit-gates/`: arquivos `.modelo`, que nenhuma ferramenta lê,
@@ -110,6 +126,7 @@ roda os gates, confere a linha `<ID> <arquivo>` e desfaz tudo. Precisa de `git s
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G11
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G12
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G13
+bash kit-gates/verificar.sh . "./scripts/gates.sh" G14
 ```
 
 Para ver a falha à mão, copie o arquivo sem o `.modelo` e rode os gates. Exemplo para G11:

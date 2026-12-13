@@ -1,0 +1,4 @@
+# Notas do agente
+
+Para recriar o banco, rode o [script de migração](../scripts/migrate.sh) e depois veja
+[os controllers](../api/src/controllers/).

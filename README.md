@@ -90,22 +90,24 @@ eles os de tipo (G1) e lint (G2).
 | **G11** | Nenhum endereço fixo (host local, portas 4000/5173/5432, `/tmp`) fora de `config/` | busca de texto (`scripts/gates.mjs`) |
 | **G12** | Nenhum comentário de supressão (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, tags `@public`/`@beta`/`@alias`/`@internal` do knip) | busca de texto + ESLint `ban-ts-comment` |
 | **G13** | `api/src/domain/` não importa nada de fora dele | dependency-cruiser |
+| **G14** | `AGENTS.md` com até 60 linhas, todo caminho e comando citado existe, todo link relativo dos `.md` resolve | `scripts/gates.mjs` |
 
-G11, G12 e G13 são regras próprias. A motivação de cada uma está em
+G11 a G14 são regras próprias. A motivação de cada uma está em
 [docs/gates.md](docs/gates.md#regras-próprias). Os exemplos de violação estão versionados em
-`kit-gates/violacoes/G11-*`, `G12-*` e `G13-*`, no formato do kit. Para aplicar cada exemplo,
+`kit-gates/violacoes/G11-*` a `G14-*`, no formato do kit. Para aplicar cada exemplo,
 ver os gates falharem e desfazer automaticamente (com `git status` limpo):
 
 ```bash
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G11
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G12
 bash kit-gates/verificar.sh . "./scripts/gates.sh" G13
+bash kit-gates/verificar.sh . "./scripts/gates.sh" G14
 ```
 
 Ou à mão: copie o arquivo `.modelo` para o caminho dele sem a extensão
 (ex.: `kit-gates/violacoes/G11-a-api-fixa-no-front/arquivos/web/src/endereco-relatorio.ts.modelo`
 → `web/src/endereco-relatorio.ts`), rode `./scripts/gates.sh` e apague o arquivo.
-O kit inteiro (G1 a G13) roda com `bash kit-gates/verificar.sh . "./scripts/gates.sh"`.
+O kit inteiro (G1 a G14) roda com `bash kit-gates/verificar.sh . "./scripts/gates.sh"`.
 
 ## Decisões
 

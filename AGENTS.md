@@ -37,6 +37,7 @@ Não fixe porta nem URL, e não edite à mão as chaves que o `up.sh` regrava em
 - `api/src/container.ts` liga config, repositórios e serviços para `main.ts` e o worker.
 - `web/` não importa nada de `api/`, nem tipo (G8). Sem ciclos (G9), sem código morto (G10),
   sem endereço fixo fora de `config/` (G11), sem comentário de supressão (G12).
+- Este arquivo e os `.md` não citam caminho, comando ou link que não existe (G14).
 
 ## Regras de trabalho
 

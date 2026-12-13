@@ -6,7 +6,7 @@
 //
 // Regras: docs/gates.md. Ferramentas: tsc (G1), eslint (G2 e redes de G4-G8), vitest (G3),
 // dependency-cruiser (G4-G9, G13), knip (G10) e as buscas de texto deste arquivo (G5, G11, G12).
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -221,6 +221,85 @@ async function textRules() {
   return { ms: Date.now() - started, violations }
 }
 
+// G14: a documentação para agentes não pode mentir. O AGENTS.md tem no máximo 60 linhas, todo
+// caminho e comando que ele cita existe, e todo link relativo dos .md da raiz e de docs/ resolve.
+const AGENTS_MAX_LINES = 60
+const TOP_LEVEL = /^(\.\/)?(api|web|scripts|docs|blackbox|kit-gates|\.githooks)\//
+
+function isGenerated(relPath) {
+  // Caminhos que o up.sh cria (api/.env, web/.env.local, .balcao/) são ignorados pelo git.
+  return spawnSync('git', ['check-ignore', '-q', '--no-index', relPath], { cwd: ROOT }).status === 0
+}
+
+function checkCitedPath(file, lineNo, token, violations) {
+  const clean = token.replace(/^\.\//, '').replace(/[#?].*$/, '')
+  if (!clean || existsSync(path.join(ROOT, clean)) || isGenerated(clean)) return
+  violations.push({ rule: 'G14', file, detail: `linha ${lineNo}: cita ${token}, que não existe` })
+}
+
+function checkCitedCommand(file, lineNo, cmd, violations) {
+  // "./scripts/x.sh --flag" precisa existir e ser executável; "cd pasta && npm test|run x" precisa do script.
+  for (const part of cmd.split('&&').map((p) => p.trim())) {
+    const script = part.match(/^\.\/(\S+)/)
+    if (script) {
+      const abs = path.join(ROOT, script[1])
+      let ok = existsSync(abs)
+      if (ok) ok = (statSync(abs).mode & 0o111) !== 0
+      if (!ok) violations.push({ rule: 'G14', file, detail: `linha ${lineNo}: o comando ${part} não existe ou não é executável` })
+    }
+  }
+  // Sem "cd pasta &&", o npm roda na raiz da cópia, que não tem package.json.
+  const npm = cmd.match(/^(?:cd\s+(\S+)\s*&&\s*)?npm\s+(?:run\s+(\S+)|(test))\b/)
+  if (npm) {
+    const dir = npm[1] || '.'
+    const pkgFile = path.join(ROOT, dir, 'package.json')
+    const name = npm[2] || npm[3]
+    const scripts = existsSync(pkgFile) ? JSON.parse(readFileSync(pkgFile, 'utf8')).scripts || {} : {}
+    if (!scripts[name]) violations.push({ rule: 'G14', file, detail: `linha ${lineNo}: ${dir === '.' ? 'a raiz' : dir + '/package.json'} não tem o script "${name}"` })
+  }
+}
+
+async function docsCheck() {
+  const started = Date.now()
+  const violations = []
+  const agents = path.join(ROOT, 'AGENTS.md')
+  if (!existsSync(agents)) {
+    violations.push({ rule: 'G14', file: 'AGENTS.md', detail: 'o AGENTS.md não existe' })
+  } else {
+    const lines = readFileSync(agents, 'utf8').replace(/\n$/, '').split('\n')
+    if (lines.length > AGENTS_MAX_LINES) {
+      violations.push({ rule: 'G14', file: 'AGENTS.md', detail: `tem ${lines.length} linhas (máximo ${AGENTS_MAX_LINES})` })
+    }
+    lines.forEach((line, i) => {
+      for (const [, code] of line.matchAll(/`([^`]+)`/g)) {
+        if (/^(\.\/|cd\s|npm\s)/.test(code)) {
+          checkCitedCommand('AGENTS.md', i + 1, code, violations)
+          continue
+        }
+        const first = code.split(/\s+/)[0]
+        if (TOP_LEVEL.test(first) || /^[\w./-]+\.md$/.test(first)) checkCitedPath('AGENTS.md', i + 1, first, violations)
+      }
+    })
+  }
+  const mdFiles = ['AGENTS.md', 'CLAUDE.md', 'README.md']
+  const docsDir = path.join(ROOT, 'docs')
+  if (existsSync(docsDir)) for (const f of readdirSync(docsDir)) if (f.endsWith('.md')) mdFiles.push(`docs/${f}`)
+  for (const md of mdFiles) {
+    const abs = path.join(ROOT, md)
+    if (!existsSync(abs)) continue
+    readFileSync(abs, 'utf8').split('\n').forEach((line, i) => {
+      for (const [, target] of line.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^([a-z]+:|#)/i.test(target)) continue
+        const resolved = path.relative(ROOT, path.resolve(path.dirname(abs), target.replace(/#.*$/, ''))).split(path.sep).join('/')
+        if (!existsSync(path.join(ROOT, resolved)) && !isGenerated(resolved)) {
+          violations.push({ rule: 'G14', file: md, detail: `linha ${i + 1}: link para ${target}, que não existe` })
+        }
+      }
+    })
+  }
+  return { ms: Date.now() - started, violations }
+}
+
 // ---------------------------------------------------------------------------------------------
 
 const CHECKS = [
@@ -234,6 +313,7 @@ const CHECKS = [
   { name: 'código morto api (knip)', rules: ['G10'], fn: () => knip('api') },
   { name: 'código morto web (knip)', rules: ['G10'], fn: () => knip('web') },
   { name: 'buscas de texto (env, endereços fixos, supressões)', rules: ['G5', 'G11', 'G12'], fn: textRules },
+  { name: 'documentação para agentes (AGENTS.md e links)', rules: ['G14'], fn: docsCheck },
 ]
 
 async function pool(items, size, worker) {

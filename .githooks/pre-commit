@@ -4,7 +4,7 @@
 # Roda os gates antes de cada commit e BLOQUEIA o commit se algum falhar. Entre eles:
 #   G1 tipos: tsc --noEmit em api/ e web/
 #   G2 lint:  eslint --no-inline-config --max-warnings 0 em api/ e web/
-# e também G3 (testes unitários) a G13 (camadas, env, ciclos, código morto, regras próprias).
+# e também G3 (testes unitários) a G14 (camadas, env, ciclos, código morto, regras próprias).
 # Os gates olham a árvore de trabalho inteira, não só o que está no stage.
 # Regras: docs/gates.md
 set -u
