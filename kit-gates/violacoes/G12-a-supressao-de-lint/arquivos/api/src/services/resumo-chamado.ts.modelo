@@ -1,0 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function resumoDoChamado(chamado: any): string {
+  return String(chamado.title)
+}

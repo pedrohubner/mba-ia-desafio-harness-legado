@@ -1,0 +1,4 @@
+/** @public */
+export function formataPrazo(horas: number): string {
+  return `${horas}h`
+}

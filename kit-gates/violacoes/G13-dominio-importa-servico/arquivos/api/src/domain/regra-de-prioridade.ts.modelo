@@ -1,0 +1,3 @@
+import type { TicketService } from '../services/ticket-service'
+
+export type ServicoDeChamados = TicketService
