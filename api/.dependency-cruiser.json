@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/sverweij/dependency-cruiser/main/src/schema/configuration.schema.json",
+  "forbidden": [
+    {
+      "name": "G4-http-sem-prisma-nem-repositorio",
+      "comment": "src/http/ não importa @prisma/client nem módulos de src/repositories/. A rota chama um serviço.",
+      "severity": "error",
+      "from": { "path": "^src/http/" },
+      "to": { "path": ["^src/repositories/", "(^|/)node_modules/(@prisma|\\.prisma)/", "^(@prisma|\\.prisma)/"] }
+    },
+    {
+      "name": "G5-process-so-em-config",
+      "comment": "O módulo process (process.env) só é lido em src/config/.",
+      "severity": "error",
+      "from": { "path": "^src/", "pathNot": "^src/config/" },
+      "to": { "path": "^(node:)?process$" }
+    },
+    {
+      "name": "G6-servico-sem-http",
+      "comment": "src/services/ não importa express, multer nem src/http/, inclusive imports só de tipo.",
+      "severity": "error",
+      "from": { "path": "^src/services/" },
+      "to": {
+        "path": [
+          "^src/http/",
+          "(^|/)node_modules/(@types/)?(express|multer|express-serve-static-core)/",
+          "^(express|multer|express-serve-static-core)(/|$)"
+        ]
+      }
+    },
+    {
+      "name": "G7-openai-so-em-integrations",
+      "comment": "O pacote openai só é importado em src/integrations/.",
+      "severity": "error",
+      "from": { "path": "^src/", "pathNot": "^src/integrations/" },
+      "to": { "path": ["(^|/)node_modules/openai/", "^openai(/|$)"] }
+    },
+    {
+      "name": "G9-sem-ciclo",
+      "comment": "Nenhum import circular em src/ (contando imports só de tipo).",
+      "severity": "error",
+      "from": { "path": "^src/" },
+      "to": { "circular": true }
+    },
+    {
+      "name": "G13-dominio-puro",
+      "comment": "src/domain/ só importa src/domain/: nada de outras camadas, pacotes ou módulos do Node.",
+      "severity": "error",
+      "from": { "path": "^src/domain/" },
+      "to": { "pathNot": "^src/domain/" }
+    }
+  ],
+  "options": {
+    "tsPreCompilationDeps": true,
+    "tsConfig": { "fileName": "tsconfig.json" },
+    "doNotFollow": { "path": "(^|/)node_modules/" },
+    "moduleSystems": ["cjs", "es6", "tsd", "amd"],
+    "detectJSDocImports": true,
+    "enhancedResolveOptions": {
+      "exportsFields": ["exports"],
+      "conditionNames": ["import", "require", "node", "default", "types"],
+      "extensions": [".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"]
+    }
+  }
+}

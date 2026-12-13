@@ -1,3 +1,7 @@
 node_modules
 .env
 dist
+
+# estado de cada cópia (portas, pids, logs, anexos), criado por scripts/up.sh
+.balcao/
+*.local
