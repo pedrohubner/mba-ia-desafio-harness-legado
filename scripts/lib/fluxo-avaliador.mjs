@@ -14,7 +14,8 @@ const semKit = process.argv.includes('--sem-kit')
 const falhas = []
 
 function sh(cwd, cmd, { quiet = false } = {}) {
-  const r = spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }
+  const r = spawnSync('bash', ['-c', cmd], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   const out = `${r.stdout || ''}${r.stderr || ''}`
   if (!quiet) process.stdout.write(out.split('\n').map((l) => (l ? `    ${l}` : l)).join('\n'))
   return { code: r.status, out }

@@ -4,16 +4,19 @@
 # de um clone do commit pedido. Pega o que só quebra no Linux, como argumento de linha de
 # comando acima de 128 KiB ou ferramenta que o macOS tem e o Linux não.
 #
-# Uso: ./scripts/verificar-linux.sh [commit] [--sem-kit]   (padrão: HEAD; precisa só do Docker)
-#      --sem-kit pula o kit-gates (uns 3 minutos a menos). O container é removido no fim.
+# Uso: ./scripts/verificar-linux.sh [commit] [--sem-kit] [--manter]   (padrão: HEAD; precisa só do Docker)
+#      --sem-kit pula o kit-gates (uns 3 minutos a menos). O container é removido no fim, a não
+#      ser com --manter (para investigar uma falha lá dentro).
 set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
 REF=HEAD
 FLAGS=''
+KEEP=0
 for arg in "$@"; do
   case "$arg" in
     --sem-kit) FLAGS='--sem-kit' ;;
+    --manter) KEEP=1 ;;
     -*) die "opção desconhecida: $arg" ;;
     *) REF=$arg ;;
   esac
@@ -24,7 +27,11 @@ SHA=$(git -C "$ROOT" rev-parse --verify "$REF^{commit}") || die "commit não enc
 NAME="balcao-linux-$$"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/balcao-linux.XXXXXX")
 cleanup() {
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  if [ "$KEEP" -eq 1 ]; then
+    info "Container mantido: docker exec -it $NAME bash   (remova com docker rm -f $NAME)"
+  else
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT

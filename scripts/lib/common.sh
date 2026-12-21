@@ -75,7 +75,17 @@ owned_pid() {
   local pid=$1
   [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  ps -o command= -p "$pid" 2>/dev/null | grep -qF "$ROOT/"
+  process_cmdline "$pid" | grep -qF "$ROOT/"
+}
+
+# Linha de comando de um pid. No Linux vem de /proc (o ps do busybox, em imagens mínimas, não
+# aceita -p nem o campo command); no macOS, do ps com o campo args, que procps e BSD aceitam.
+process_cmdline() {
+  if [ -r "/proc/$1/cmdline" ]; then
+    tr '\0' ' ' <"/proc/$1/cmdline"
+  else
+    ps -o args= -p "$1" 2>/dev/null
+  fi
 }
 
 stop_pid() {
