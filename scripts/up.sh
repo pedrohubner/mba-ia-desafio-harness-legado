@@ -80,14 +80,24 @@ node "$HELPERS" env-set "$ROOT/api/.env" \
 node "$HELPERS" env-set "$ROOT/web/.env.local" "VITE_API_URL=$API_URL"
 
 # 6. Postgres desta cópia, migrations e seed (idempotente).
+# step_failed <mensagem> <log>: mostra o fim do log na tela antes de sair.
+step_failed() {
+  warn "$1"
+  grep -v '^[[:space:]]*$' "$2" | tail -n 15 | sed 's/^/  | /' >&2 || true
+  die "$1. Log completo: $2"
+}
 info "Subindo o Postgres ($COMPOSE_PROJECT, porta $DB_PORT)"
 BALCAO_DB_PORT=$DB_PORT BALCAO_DB_NAME=$DB_NAME compose up -d --wait >"$LOG_DIR/compose.log" 2>&1 ||
-  die "o Postgres não subiu. Veja $LOG_DIR/compose.log"
+  step_failed "o Postgres não subiu" "$LOG_DIR/compose.log"
 info "Aplicando migrations e seed"
-(cd "$ROOT/api" && ./node_modules/.bin/prisma migrate deploy >"$LOG_DIR/migrate.log" 2>&1) ||
-  die "as migrations falharam. Veja $LOG_DIR/migrate.log"
+if ! (cd "$ROOT/api" && ./node_modules/.bin/prisma migrate deploy >"$LOG_DIR/migrate.log" 2>&1); then
+  # Migration que falha no meio fica marcada no banco (P3018), e as próximas subidas param em P3009.
+  grep -qE 'P3009|P3018' "$LOG_DIR/migrate.log" &&
+    warn "uma migration falhou no meio e ficou marcada no banco desta cópia. Corrija-a e recrie o banco com ./scripts/down.sh --limpar (apaga os dados desta cópia) antes de subir de novo."
+  step_failed "as migrations falharam" "$LOG_DIR/migrate.log"
+fi
 (cd "$ROOT/api" && ./node_modules/.bin/tsx --env-file=.env prisma/seed.ts >"$LOG_DIR/seed.log" 2>&1) ||
-  die "a seed falhou. Veja $LOG_DIR/seed.log"
+  step_failed "a seed falhou" "$LOG_DIR/seed.log"
 
 # 7. API, worker e front, cada um no seu grupo de processos (o down.sh encerra o grupo).
 start() {
@@ -128,7 +138,7 @@ wait_ready() {
 }
 wait_ready api "$API_PID" "$API_URL/api/health" || fail_with_log "a API não respondeu em $API_URL/api/health" api
 wait_ready web "$WEB_PID" "$WEB_URL/" || fail_with_log "o front não respondeu em $WEB_URL" web
-for _ in $(seq 1 60); do
+for _ in $(seq 1 180); do # até 90 s, como a API e o front
   if grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" 2>/dev/null || crashed worker; then break; fi
   sleep 0.5
 done

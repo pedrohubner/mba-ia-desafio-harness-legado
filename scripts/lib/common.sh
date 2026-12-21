@@ -26,7 +26,17 @@ require_node() {
 
 require_docker() {
   command -v docker >/dev/null 2>&1 || die "Docker não encontrado."
-  docker info >/dev/null 2>&1 || die "O Docker não está respondendo. Abra o Docker Desktop (ou inicie o serviço) e rode de novo."
+  local err
+  if ! err=$(docker info 2>&1 >/dev/null); then
+    err=$(printf '%s\n' "$err" | grep -m 1 -iE 'denied|failed|cannot|error' || true)
+    case "$err" in
+      *[Pp]ermission\ denied*)
+        die "sem permissão para usar o Docker: $err
+  No Linux, ponha seu usuário no grupo docker (sudo usermod -aG docker \$USER), abra uma sessão nova e rode de novo." ;;
+      *) die "O Docker não está respondendo. Abra o Docker Desktop (ou inicie o serviço) e rode de novo.${err:+
+  $err}" ;;
+    esac
+  fi
   docker compose version >/dev/null 2>&1 || die "O plugin 'docker compose' (v2) não está instalado."
 }
 
@@ -94,8 +104,16 @@ compose() {
 
 load_state() {
   API_PORT='' WEB_PORT='' DB_PORT='' API_PID='' WORKER_PID='' WEB_PID=''
-  # shellcheck disable=SC1090
-  [ -f "$STATE_FILE" ] && . "$STATE_FILE"
+  # Lido linha a linha em vez de executado com ".": o UPLOAD_DIR leva o caminho da cópia, que
+  # pode ter espaço. Só as portas e os pids vêm do arquivo; o resto sai do caminho da cópia.
+  local key value
+  [ -f "$STATE_FILE" ] || return 0
+  while IFS='=' read -r key value; do
+    case "$value" in '' | *[!0-9]*) continue ;; esac
+    case "$key" in
+      DB_PORT | API_PORT | WEB_PORT | API_PID | WORKER_PID | WEB_PID) printf -v "$key" '%s' "$value" ;;
+    esac
+  done <"$STATE_FILE"
   return 0
 }
 
@@ -150,17 +168,19 @@ list_processes() {
         printf '%s %s\n' "$pid" "$(tr '\0' ' ' <"$file" 2>/dev/null)"
       done || true
   else
-    ps -axww -o pid=,args= 2>/dev/null | grep -F "$ROOT/" || true
+    LC_ALL=en_US.UTF-8 ps -axww -o pid=,args= 2>/dev/null | grep -F "$ROOT/" || true
   fi
 }
 
 # Linha de comando de um pid. No Linux vem de /proc (o ps do busybox, em imagens mínimas, não
 # aceita -p nem o campo command); no macOS, do ps com o campo args, que procps e BSD aceitam.
+# No macOS o ps troca letras acentuadas por sequências como "M-CM-3" quando o locale não é UTF-8
+# (o padrão num shell não interativo), e uma cópia numa pasta "cópia" não se reconheceria.
 process_cmdline() {
   if [ -r "/proc/$1/cmdline" ]; then
     tr '\0' ' ' <"/proc/$1/cmdline"
   else
-    ps -o args= -p "$1" 2>/dev/null
+    LC_ALL=en_US.UTF-8 ps -o args= -p "$1" 2>/dev/null
   fi
 }
 

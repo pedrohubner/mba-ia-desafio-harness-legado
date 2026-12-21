@@ -62,6 +62,8 @@ rc=0
 docker exec "$NAME" node /root/copias/copia-a/scripts/lib/fluxo-avaliador.mjs /root/copias/copia-a $FLAGS || rc=1
 if [ "$ERROS" -eq 1 ]; then
   info "Cenários de erro no mesmo Linux"
-  docker exec "$NAME" bash /root/copias/copia-a/scripts/lib/cenarios-de-erro.sh /root/copias/copia-a || rc=1
+  # Noutro clone, numa pasta com espaço e acento no nome.
+  docker exec "$NAME" git clone -q /root/copias/copia-a "/root/copias/cópia e"
+  docker exec "$NAME" bash "/root/copias/cópia e/scripts/lib/cenarios-de-erro.sh" "/root/copias/cópia e" || rc=1
 fi
 exit "$rc"
