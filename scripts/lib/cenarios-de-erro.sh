@@ -9,6 +9,7 @@ cd "$COPIA" || exit 1
 # shellcheck source=common.sh
 . "$COPIA/scripts/lib/common.sh"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/balcao-erros.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
 falhas=0
 
 passo() { # <nome> <0 se passou> [detalhe]
@@ -154,7 +155,6 @@ resto=$(processos)
 [ "$rc" -eq 0 ] && [ -z "$resto" ] && [ -z "$containers" ]
 passo 'fim: down.sh --limpar não deixa processo nem container' $? "processos: $resto containers: $containers"
 
-rm -rf "$TMP"
 if [ "$falhas" -eq 0 ]; then
   echo
   echo 'Cenários de erro: todos passaram.'
