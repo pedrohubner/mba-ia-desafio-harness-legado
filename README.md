@@ -48,7 +48,11 @@ duplica a seed. Outros comandos úteis:
 - `cd api && npm test`: testes unitários (sem banco).
 - `./scripts/verificar-linux.sh`: clona o commit atual num Linux limpo (container descartável com
   Docker próprio) e roda lá dentro o fluxo do avaliador inteiro: duas cópias, triagem, anexos,
-  caixa-preta nas duas, gates, kit, hook e derrubada. Leva uns 10 minutos (`--sem-kit` pula o kit).
+  caixa-preta nas duas, gates, kit, hook e derrubada. Leva uns 10 minutos (`--sem-kit` pula o kit;
+  `--erros` roda depois os cenários de erro).
+- `./scripts/verificar-erros.sh`: cenários de erro da subida e da derrubada num clone descartável
+  nesta máquina (sem Node, sem Docker, duas subidas juntas, Ctrl-C no meio, API ou worker
+  quebrados, `npm ci` sem rede...). Como cada um é tratado: [docs/ambiente.md](docs/ambiente.md).
 
 Para uma segunda cópia ao mesmo tempo, basta outra worktree:
 

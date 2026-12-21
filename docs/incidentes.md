@@ -107,3 +107,25 @@ ficavam duplicados em outras portas, e o `down.sh` não derrubava nada.
 nem container.
 
 **Commit:** `03fe382` (harness: down.sh e up.sh reconhecem os próprios processos no Linux sem procps).
+
+## 7. Ctrl-C no meio da subida deixava a API órfã, e a subida dava sucesso com o worker caído
+
+**O que aconteceu.** O agente só tinha testado o caminho feliz da subida. Quando o usuário pediu
+para avaliar os cenários de erro, o agente provocou as falhas uma a uma, e quatro estavam mal
+tratadas. Um Ctrl-C logo depois de a API iniciar deixava o processo órfão: o `up.sh` só gravava
+os pids depois de iniciar os três processos, e o `down.sh` só encerrava o que estava no
+`state.env`. Duas subidas ao mesmo tempo na mesma cópia disputavam o `.git/config`, e uma delas
+morria com um erro cru do Git. Uma API que quebrava ao iniciar levava 98 s para a subida
+desistir, porque o `tsx watch` continua vivo esperando mudança de arquivo. Um worker que caía logo
+depois de anunciar que estava rodando passava como no ar.
+
+**Mudança no harness.** No `up.sh`, cada pid vai para o `state.env` assim que o processo existe.
+Além disso, o `down.sh` e o `up.sh` também acham os processos da cópia pela linha de comando.
+Uma trava por cópia (`.balcao/lock`) faz uma subida esperar a outra. A subida desiste assim que
+o log mostra um erro não tratado e põe o erro na tela. Os cenários viraram um teste:
+`scripts/lib/cenarios-de-erro.sh` provoca cada um numa cópia descartável, com 17 verificações.
+Ele roda pelo `./scripts/verificar-erros.sh` e pelo `./scripts/verificar-linux.sh --erros`, que
+o `AGENTS.md` manda usar depois de mexer em `scripts/`. Contra os scripts anteriores, ele falha
+nos casos acima.
+
+**Commit:** `019433b` (harness: up.sh e down.sh tratam Ctrl-C, subidas simultâneas e processos que caem).
