@@ -7,11 +7,13 @@
 set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
+[ $# -eq 0 ] || die "o up.sh não recebe opções (recebeu: $*)"
 require_node
 require_docker
 mkdir -p "$STATE_DIR" "$LOG_DIR" "$UPLOAD_DIR"
 
 info "Cópia $SLUG em $ROOT"
+take_lock "$COPY_LOCK" "outra subida ou derrubada desta cópia"
 load_state
 
 # 1. Processos de uma subida anterior desta cópia: reinicia do zero.
@@ -26,8 +28,10 @@ install_deps() {
     return 0
   fi
   info "Instalando dependências de $pkg/ (npm ci)"
-  (cd "$ROOT/$pkg" && npm ci --no-audit --no-fund --loglevel=error >"$LOG_DIR/npm-$pkg.log" 2>&1) ||
+  if ! (cd "$ROOT/$pkg" && npm ci --no-audit --no-fund --loglevel=error >"$LOG_DIR/npm-$pkg.log" 2>&1); then
+    grep -m 5 'npm error' "$LOG_DIR/npm-$pkg.log" >&2 || true
     die "npm ci falhou em $pkg/. Veja $LOG_DIR/npm-$pkg.log"
+  fi
   echo "$sum" >"$marker"
 }
 install_deps api
@@ -36,24 +40,15 @@ install_deps web
   die "prisma generate falhou. Veja $LOG_DIR/prisma-generate.log"
 
 # 3. Hook de pre-commit (gates de tipo, lint e o resto) ativo neste repositório.
-if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# Só grava quando muda: o .git/config é travado pelo Git a cada escrita.
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+  [ "$(git -C "$ROOT" config core.hooksPath || true)" != .githooks ]; then
   git -C "$ROOT" config core.hooksPath .githooks
 fi
 
 # Trava global da escolha das portas até os processos estarem de pé, para duas cópias subindo
 # ao mesmo tempo não pegarem a mesma porta. Fica depois do npm ci, que pode demorar.
-LOCK="${TMPDIR:-/tmp}/balcao-up.lock"
-for _ in $(seq 1 600); do
-  if mkdir "$LOCK" 2>/dev/null; then
-    echo $$ >"$LOCK/pid"
-    break
-  fi
-  holder=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
-  sleep 0.5
-done
-[ -d "$LOCK" ] && [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || die "outra subida do Balcão está em andamento ($LOCK)"
-trap 'rm -rf "$LOCK"' EXIT
+take_lock "$GLOBAL_LOCK" "a subida de outra cópia do Balcão"
 
 # 4. Portas. O banco reaproveita a porta do container desta cópia se ele já estiver de pé.
 running_db_port=$(compose port db 5432 2>/dev/null | tail -1 | sed -E 's/.*:([0-9]+)$/\1/' || true)
@@ -102,24 +97,43 @@ start() {
   : >"$LOG_DIR/$name.log"
   BALCAO_SPAWN=$cmd node "$HELPERS" spawn "$LOG_DIR/$name.log" "$cwd"
 }
+# Cada pid vai para o state.env assim que existe, para o down.sh achar mesmo após um Ctrl-C.
 info "Subindo API, worker e front"
-API_PID=$(start api "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/main.ts")
-WORKER_PID=$(start worker "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/jobs/triage-worker.ts")
-WEB_PID=$(start web "$ROOT/web" "$ROOT/web/node_modules/.bin/vite" --port "$WEB_PORT" --strictPort)
+API_PID=$(start api "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/main.ts") ||
+  die "a API não iniciou. Veja $LOG_DIR/api.log"
+save_state
+WORKER_PID=$(start worker "$ROOT/api" "$ROOT/api/node_modules/.bin/tsx" watch --env-file=.env "$ROOT/api/src/jobs/triage-worker.ts") ||
+  die "o worker não iniciou. Veja $LOG_DIR/worker.log"
+save_state
+WEB_PID=$(start web "$ROOT/web" "$ROOT/web/node_modules/.bin/vite" --port "$WEB_PORT" --strictPort) ||
+  die "o front não iniciou. Veja $LOG_DIR/web.log"
 save_state
 
 fail_with_log() {
   warn "$1"
-  tail -n 20 "$LOG_DIR/$2.log" >&2 || true
+  { grep -m 1 -E '[A-Za-z]*Error:' "$LOG_DIR/$2.log" && echo '  (...)' && tail -n 15 "$LOG_DIR/$2.log"; } >&2 ||
+    tail -n 20 "$LOG_DIR/$2.log" >&2 || true
   die "subida incompleta. Logs em $LOG_DIR/ (derrube com ./scripts/down.sh)"
 }
-node "$HELPERS" wait-http "$API_URL/api/health" 90 || fail_with_log "a API não respondeu em $API_URL/api/health" api
-node "$HELPERS" wait-http "$WEB_URL/" 90 || fail_with_log "o front não respondeu em $WEB_URL" web
+# Erro não tratado num processo Node termina o log com "Node.js vXX". O tsx watch continua de pé
+# esperando mudança de arquivo, então o pid vivo não basta para saber se o processo subiu.
+crashed() { grep -q '^Node.js v' "$LOG_DIR/$1.log" 2>/dev/null; }
+# wait_ready <nome> <pid> <url>: até 90 s pela URL, desistindo antes se o processo caiu.
+wait_ready() {
+  for _ in $(seq 1 45); do
+    node "$HELPERS" wait-http "$3" 2 && return 0
+    if crashed "$1" || ! owned_pid "$2"; then return 1; fi
+  done
+  return 1
+}
+wait_ready api "$API_PID" "$API_URL/api/health" || fail_with_log "a API não respondeu em $API_URL/api/health" api
+wait_ready web "$WEB_PID" "$WEB_URL/" || fail_with_log "o front não respondeu em $WEB_URL" web
 for _ in $(seq 1 60); do
-  grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" 2>/dev/null && break
+  if grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" 2>/dev/null || crashed worker; then break; fi
   sleep 0.5
 done
-owned_pid "$WORKER_PID" && grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" ||
+sleep 1 # um erro logo depois da mensagem de início também conta como worker fora do ar
+owned_pid "$WORKER_PID" && grep -q 'worker de triagem rodando' "$LOG_DIR/worker.log" && ! crashed worker ||
   fail_with_log "o worker não subiu" worker
 
 cat <<EOF

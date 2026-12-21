@@ -4,18 +4,21 @@
 # de um clone do commit pedido. Pega o que só quebra no Linux, como argumento de linha de
 # comando acima de 128 KiB ou ferramenta que o macOS tem e o Linux não.
 #
-# Uso: ./scripts/verificar-linux.sh [commit] [--sem-kit] [--manter]   (padrão: HEAD; precisa só do Docker)
-#      --sem-kit pula o kit-gates (uns 3 minutos a menos). O container é removido no fim, a não
-#      ser com --manter (para investigar uma falha lá dentro).
+# Uso: ./scripts/verificar-linux.sh [commit] [--sem-kit] [--erros] [--manter]   (padrão: HEAD)
+#      --sem-kit pula o kit-gates (uns 3 minutos a menos). --erros roda depois os cenários de erro
+#      (scripts/lib/cenarios-de-erro.sh). O container é removido no fim, a não ser com --manter
+#      (para investigar uma falha lá dentro).
 set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
 REF=HEAD
 FLAGS=''
 KEEP=0
+ERROS=0
 for arg in "$@"; do
   case "$arg" in
     --sem-kit) FLAGS='--sem-kit' ;;
+    --erros) ERROS=1 ;;
     --manter) KEEP=1 ;;
     -*) die "opção desconhecida: $arg" ;;
     *) REF=$arg ;;
@@ -55,4 +58,10 @@ docker exec "$NAME" sh -c 'git config --global user.email balcao@example.invalid
   git clone -q -b balcao-verificar-linux /root/repo.bundle /root/copias/copia-a'
 info "Linux: $(docker exec "$NAME" sh -c '. /etc/os-release; echo "$PRETTY_NAME, Node $(node -v), $(docker compose version)"')"
 
-docker exec "$NAME" node /root/copias/copia-a/scripts/lib/fluxo-avaliador.mjs /root/copias/copia-a $FLAGS
+rc=0
+docker exec "$NAME" node /root/copias/copia-a/scripts/lib/fluxo-avaliador.mjs /root/copias/copia-a $FLAGS || rc=1
+if [ "$ERROS" -eq 1 ]; then
+  info "Cenários de erro no mesmo Linux"
+  docker exec "$NAME" bash /root/copias/copia-a/scripts/lib/cenarios-de-erro.sh /root/copias/copia-a || rc=1
+fi
+exit "$rc"

@@ -110,6 +110,8 @@ const commands = {
     delete env.BALCAO_SPAWN
     const out = openSync(log, 'a')
     const child = spawn(cmd, cmdArgs, { cwd, detached: true, stdio: ['ignore', out, out], env })
+    // Comando inexistente só aparece como evento 'error', depois do spawn() retornar.
+    await new Promise((resolve, reject) => child.once('spawn', resolve).once('error', reject))
     child.unref()
     console.log(child.pid)
   },
@@ -119,4 +121,10 @@ if (!commands[command]) {
   console.error(`comando desconhecido: ${command}`)
   process.exit(2)
 }
-await commands[command](args)
+// Erro esperado (arquivo que falta, comando que não existe) sai como uma linha, sem stack.
+try {
+  await commands[command](args)
+} catch (err) {
+  console.error(`erro: ${command}: ${err.message}`)
+  process.exit(1)
+}

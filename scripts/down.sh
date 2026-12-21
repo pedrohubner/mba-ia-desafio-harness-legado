@@ -16,24 +16,33 @@ case "${1:-}" in
 esac
 
 require_node
-load_state
+mkdir -p "$LOG_DIR"
 info "Derrubando a cópia $SLUG ($ROOT)"
+take_lock "$COPY_LOCK" "a subida desta cópia"
+load_state
 stop_app_processes
 save_state
 
+db_down=0
 if docker info >/dev/null 2>&1; then
-  if [ "$purge" -eq 1 ]; then
-    compose down -v --remove-orphans >/dev/null 2>&1 || warn "docker compose down falhou para $COMPOSE_PROJECT"
+  volume_flag=''
+  [ "$purge" -eq 0 ] || volume_flag=-v
+  if compose down $volume_flag --remove-orphans >"$LOG_DIR/compose-down.log" 2>&1; then
+    db_down=1
+    info "Postgres desta cópia removido (projeto Docker $COMPOSE_PROJECT)"
   else
-    compose down --remove-orphans >/dev/null 2>&1 || warn "docker compose down falhou para $COMPOSE_PROJECT"
+    warn "docker compose down falhou para $COMPOSE_PROJECT. Veja $LOG_DIR/compose-down.log"
   fi
-  info "Postgres desta cópia removido (projeto Docker $COMPOSE_PROJECT)"
 else
   warn "Docker não está respondendo: o container $COMPOSE_PROJECT-db-1 não foi verificado."
 fi
 
 if [ "$purge" -eq 1 ]; then
   rm -rf "$UPLOAD_DIR" "$LOG_DIR" "$STATE_FILE"
-  info "Volume do banco, anexos e logs apagados"
+  if [ "$db_down" -eq 1 ]; then
+    info "Volume do banco, anexos e logs apagados"
+  else
+    warn "anexos e logs apagados, mas o volume do banco ficou: rode de novo com o Docker no ar"
+  fi
 fi
 info "Cópia $SLUG derrubada"

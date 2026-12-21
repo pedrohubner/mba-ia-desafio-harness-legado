@@ -5,6 +5,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
+require_node
 load_state
 [ -n "$API_PORT" ] || die "esta cópia ainda não subiu. Rode ./scripts/up.sh"
 if [ "${1:-}" = "--api-url" ]; then

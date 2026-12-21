@@ -31,15 +31,62 @@ require_docker() {
 }
 
 copy_slug() {
-  local base hash
+  local base hash=''
   base=$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-20)
-  hash=$(node "$HELPERS" hash "$ROOT")
+  # Sem Node o slug sai incompleto, mas todo script que usa o slug chama require_node antes.
+  if command -v node >/dev/null 2>&1; then hash=$(node "$HELPERS" hash "$ROOT"); fi
   printf '%s-%s' "${base:-copia}" "$hash"
 }
 
 SLUG=$(copy_slug)
 COMPOSE_PROJECT="balcao-$SLUG"
 DB_NAME="balcao_$(printf '%s' "$SLUG" | tr '-' '_')"
+
+# Travas. A da cópia serializa up.sh e down.sh desta cópia (dois ao mesmo tempo disputavam o
+# npm ci, o .git/config e os pids). A global serializa a escolha de portas entre cópias.
+COPY_LOCK="$STATE_DIR/lock"
+GLOBAL_LOCK="${TMPDIR:-/tmp}/balcao-up.lock"
+
+# take_lock <pasta> <quem segura>: trava por mkdir, atômico em qualquer sistema. Espera até
+# 5 minutos. Trava de processo morto, ou sem pid registrado depois de 5 s, é abandonada e removida.
+take_lock() {
+  local lock=$1 who=$2 holder unregistered=0 told=0
+  mkdir -p "$(dirname "$lock")"
+  trap release_locks EXIT
+  for _ in $(seq 1 600); do
+    if mkdir "$lock" 2>/dev/null; then
+      echo $$ >"$lock/pid"
+      return 0
+    fi
+    holder=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$lock"
+      continue
+    fi
+    if [ -z "$holder" ]; then
+      unregistered=$((unregistered + 1))
+      if [ "$unregistered" -ge 10 ]; then
+        rm -rf "$lock"
+        unregistered=0
+        continue
+      fi
+    elif [ "$told" -eq 0 ]; then
+      info "Esperando $who terminar (pid $holder)"
+      told=1
+    fi
+    sleep 0.5
+  done
+  die "$who segue em andamento há 5 minutos ($lock). Se não houver nenhuma, apague essa pasta e rode de novo."
+}
+
+# Solta só as travas deste processo (roda no EXIT, inclusive em Ctrl-C).
+release_locks() {
+  local lock
+  for lock in "$COPY_LOCK" "$GLOBAL_LOCK"; do
+    if [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$lock"; fi
+  done
+  return 0
+}
 
 compose() {
   docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" "$@"
@@ -69,13 +116,42 @@ WEB_PID=$WEB_PID
 STATE
 }
 
-# Só considera "nosso" um pid vivo cuja linha de comando cita a raiz desta cópia: protege contra
-# pid reaproveitado pelo sistema e contra encerrar processos de outra cópia.
+# Só considera "nosso" um pid vivo cuja linha de comando cita api/ ou web/ desta cópia: protege
+# contra pid reaproveitado pelo sistema e contra encerrar processos de outra cópia (inclusive de
+# uma worktree criada dentro desta pasta).
 owned_pid() {
   local pid=$1
   [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  process_cmdline "$pid" | grep -qF "$ROOT/"
+  process_cmdline "$pid" | grep -qF -e "$ROOT/api/" -e "$ROOT/web/"
+}
+
+# "pid linha-de-comando" de cada processo que o up.sh desta cópia iniciou (API, worker e front),
+# achados pela linha de comando. Pega também os que ficaram fora do state.env: Ctrl-C entre
+# iniciar um processo e gravar o pid, ou .balcao/ apagada com a cópia no ar.
+started_pids() {
+  local pid args
+  list_processes | while read -r pid args; do
+    case "$args" in
+      *"$ROOT/api/node_modules/.bin/tsx watch --env-file=.env $ROOT/api/src/"* | *"$ROOT/web/node_modules/.bin/vite --port "*) echo "$pid" ;;
+    esac
+  done
+}
+
+# Um processo por linha, "pid linha-de-comando", só dos que citam esta cópia. No Linux vem de /proc
+# (ver process_cmdline); o grep filtra antes, para não abrir um processo por pid da máquina.
+list_processes() {
+  local file pid
+  if [ -r /proc/self/cmdline ]; then
+    grep -lF -e "$ROOT/api/node_modules/.bin/tsx" -e "$ROOT/web/node_modules/.bin/vite" /proc/[0-9]*/cmdline 2>/dev/null |
+      while read -r file; do
+        pid=${file#/proc/}
+        pid=${pid%/cmdline}
+        printf '%s %s\n' "$pid" "$(tr '\0' ' ' <"$file" 2>/dev/null)"
+      done || true
+  else
+    ps -axww -o pid=,args= 2>/dev/null | grep -F "$ROOT/" || true
+  fi
 }
 
 # Linha de comando de um pid. No Linux vem de /proc (o ps do busybox, em imagens mínimas, não
@@ -103,8 +179,10 @@ stop_pid() {
 }
 
 stop_app_processes() {
+  local pid
   stop_pid "$WEB_PID" "front"
   stop_pid "$WORKER_PID" "worker"
   stop_pid "$API_PID" "API"
+  for pid in $(started_pids); do stop_pid "$pid" "processo desta cópia fora do state.env"; done
   API_PID='' WORKER_PID='' WEB_PID=''
 }
