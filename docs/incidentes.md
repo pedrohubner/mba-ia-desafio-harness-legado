@@ -129,3 +129,31 @@ o `AGENTS.md` manda usar depois de mexer em `scripts/`. Contra os scripts anteri
 nos casos acima.
 
 **Commit:** `019433b` (harness: up.sh e down.sh tratam Ctrl-C, subidas simultâneas e processos que caem).
+
+## 8. Numa pasta com espaço no nome, a subida quebrava
+
+**O que aconteceu.** Depois dos cenários de erro do incidente 7, o usuário perguntou se não
+haveria outros erros. O agente listou as falhas prováveis que ainda não tinham teste e as
+incluiu no `cenarios-de-erro.sh`, rodando a cópia numa pasta com espaço e acento no nome. A
+primeira rodada achou um bug que nenhum teste anterior pegava, porque todos usavam caminhos sem
+espaço. O `state.env` guardava `UPLOAD_DIR=<caminho da cópia>` sem aspas e era lido com `.`
+(executado), então o caminho `.../cópia e/.balcao/uploads` virava um comando. A subida, o
+`status.sh` e uma segunda subida falhavam. Corrigido isso, a segunda rodada achou outro: no
+macOS, fora de um locale UTF-8 (o padrão num shell não interativo), o `ps` imprime `cópia` como
+`cM-CM-3pia`. A cópia não reconhecia os próprios processos: a subida dava o worker como fora do
+ar e o `status.sh` mostrava tudo parado. A mesma revisão achou três tratamentos fracos:
+- Docker sem permissão no Linux dava a dica errada ("abra o Docker Desktop").
+- Falhas de Postgres, migrations e seed não mostravam o erro na tela.
+- O `status.sh` dava como "rodando" uma API ou worker que tinham caído depois da subida.
+
+**Mudança no harness.** O `load_state` (em `scripts/lib/common.sh`) lê o `state.env` linha a
+linha e só aceita portas e pids numéricos, sem executar nada. No macOS, o `ps` roda com
+`LC_ALL=en_US.UTF-8`. O `require_docker` mostra o erro
+do Docker e, para `permission denied`, o comando do grupo `docker`. O `up.sh` mostra o fim do
+log do Postgres, das migrations e da seed. Quando uma migration falha no meio, ele explica como
+recriar o banco. O `status.sh` testa se a API e o front respondem e se o worker tem erro no log
+depois da última mensagem de início. O `cenarios-de-erro.sh` ganhou esses casos, a porta tomada
+no meio da subida e o `gates.sh`, e o `verificar-erros.sh` e o `verificar-linux.sh --erros`
+passaram a rodá-lo numa pasta com espaço e acento.
+
+**Commit:** `e308d59` (harness: caminho com espaço, Docker sem permissão e falhas do banco e de processos que caem).

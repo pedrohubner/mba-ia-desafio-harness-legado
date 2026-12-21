@@ -50,9 +50,10 @@ duplica a seed. Outros comandos úteis:
   Docker próprio) e roda lá dentro o fluxo do avaliador inteiro: duas cópias, triagem, anexos,
   caixa-preta nas duas, gates, kit, hook e derrubada. Leva uns 10 minutos (`--sem-kit` pula o kit;
   `--erros` roda depois os cenários de erro).
-- `./scripts/verificar-erros.sh`: cenários de erro da subida e da derrubada num clone descartável
-  nesta máquina (sem Node, sem Docker, duas subidas juntas, Ctrl-C no meio, API ou worker
-  quebrados, `npm ci` sem rede...). Como cada um é tratado: [docs/ambiente.md](docs/ambiente.md).
+- `./scripts/verificar-erros.sh`: cenários de erro da subida, da derrubada e do status num clone
+  descartável nesta máquina, numa pasta com espaço e acento (sem Node, Docker parado ou sem
+  permissão, duas subidas juntas, Ctrl-C no meio, porta tomada, API, worker, seed ou migration
+  quebrados, processo que cai depois da subida, `npm ci` sem rede...). Como cada um é tratado: [docs/ambiente.md](docs/ambiente.md).
 
 Para uma segunda cópia ao mesmo tempo, basta outra worktree:
 

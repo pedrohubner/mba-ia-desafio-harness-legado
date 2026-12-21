@@ -88,23 +88,28 @@ se algum falhar. `--manter` deixa o container de pé para investigar
 
 ## Cenários de erro da subida e da derrubada
 
-`scripts/lib/cenarios-de-erro.sh` provoca cada falha abaixo numa cópia descartável e confere o
-tratamento. Rode com `./scripts/verificar-erros.sh` (clone nesta máquina) ou
-`./scripts/verificar-linux.sh --erros` (Linux limpo).
+`scripts/lib/cenarios-de-erro.sh` provoca as falhas abaixo numa cópia descartável, numa pasta
+com espaço e acento no nome, e confere o tratamento. Rode com `./scripts/verificar-erros.sh`
+(clone nesta máquina) ou `./scripts/verificar-linux.sh --erros` (Linux limpo). Ficam de fora,
+sem teste: disco cheio e máquina lenta a ponto de passar dos tempos de espera.
 
 | Cenário | Tratamento |
 |---|---|
 | Opção desconhecida no `up.sh` ou no `down.sh` | Recusa e sai com erro, sem fazer nada. |
-| Sem Node, Node antigo, sem Docker ou Docker parado | Uma linha dizendo o que instalar ou abrir; sai antes de mexer em qualquer coisa. |
+| Sem Node, Node antigo, sem Docker ou Docker parado | Uma linha dizendo o que instalar ou abrir, com o erro do Docker; sai antes de mexer em qualquer coisa. |
+| Sem permissão no Docker (Linux, usuário fora do grupo `docker`) | Mostra o `permission denied` e o comando para entrar no grupo. |
 | `npm ci` falha (sem rede, registro fora) | Mostra as linhas `npm error` e o caminho do log; não grava a marca de instalação, então a próxima subida tenta de novo. |
 | Duas subidas (ou subida e derrubada) da mesma cópia ao mesmo tempo | Trava por cópia em `.balcao/lock`: a segunda espera a primeira terminar. Cópias diferentes só se esperam na escolha de portas (trava global em `$TMPDIR/balcao-up.lock`). |
 | Trava abandonada (processo morto, ou sem pid depois de 5 s) | Removida sozinha. Se o dono estiver vivo há 5 minutos, a subida desiste e diz qual pasta apagar. |
 | Ctrl-C no meio da subida | Cada pid vai para o `state.env` assim que o processo existe, e as travas saem no `EXIT`. O `down.sh` encerra tudo. |
 | `.balcao/state.env` apagado com a cópia no ar | O `down.sh` (e o `up.sh`) também acha os processos desta cópia pela linha de comando e encerra. |
 | Porta padrão ocupada | Usa a próxima livre (até 100 acima). Sem nenhuma, sai com erro. |
+| Porta tomada por outro programa entre a escolha e o uso | O processo que não conseguiu a porta cai, e a subida mostra o erro (`Port N is already in use`). Rode de novo: a escolha pula a porta ocupada. |
 | API ou front não sobem | Para de esperar assim que o processo cai (até 90 s se ele só não responde) e mostra o erro e o fim do log. |
 | Worker cai logo depois de iniciar | Espera 1 s depois da mensagem de início; se o log tiver um erro não tratado, a subida falha. |
-| Postgres, migrations ou seed falham | Sai com o caminho do log (`compose.log`, `migrate.log`, `seed.log`). |
+| API, front ou worker caem depois da subida | O `tsx watch` fica de pé esperando correção, então o `status.sh` não confia no pid: mostra `não responde` (API e front) ou `caiu` (worker) com o log. Ao salvar a correção, o processo volta sozinho. |
+| Postgres, migrations ou seed falham | Mostra o fim do log (`compose.log`, `migrate.log`, `seed.log`) e o caminho dele. |
+| Migration que falhou no meio | Fica marcada no banco, e as subidas seguintes param. O `up.sh` avisa: corrija a migration e recrie o banco desta cópia com `./scripts/down.sh --limpar`. |
 | `down.sh` com o Docker parado | Encerra os processos e avisa que o container não foi verificado; com `--limpar`, avisa que o volume do banco ficou. |
 
 ## Problemas comuns
@@ -112,8 +117,9 @@ tratamento. Rode com `./scripts/verificar-erros.sh` (clone nesta máquina) ou
 | Sintoma | O que fazer |
 |---|---|
 | `O Docker não está respondendo` | Abra o Docker Desktop (ou `sudo systemctl start docker`) e rode o `up.sh` de novo. |
+| `sem permissão para usar o Docker` | `sudo usermod -aG docker $USER`, abra uma sessão nova do terminal e rode o `up.sh` de novo. |
 | Subida parou com `subida incompleta` | O fim do log do processo aparece na tela; o log completo está em `.balcao/logs/`. Corrija e rode o `up.sh` de novo. |
-| Chamado fica "Em triagem" | O worker caiu. Veja `.balcao/logs/worker.log` e rode o `up.sh` de novo. |
+| Chamado fica "Em triagem" | O worker caiu: `./scripts/status.sh` mostra `Worker: caiu`. Veja `.balcao/logs/worker.log`, corrija e salve (ele volta sozinho) ou rode o `up.sh` de novo. |
 | Tela em branco ou 401 no front | O token guardado no `localStorage` é de um banco que não existe mais (ex.: depois de `--limpar`, ou de outra cópia que já usou essa porta). Clique em Sair e entre de novo. |
 | Erro de CORS | Abra o front pelo endereço que o `up.sh` imprimiu (`http://localhost:<porta>`), não por `127.0.0.1`. |
 | `Esperando ... terminar (pid N)` | Outra subida ou derrubada desta cópia (ou a escolha de portas de outra cópia) está rodando. Ela segue sozinha quando a outra termina. |
