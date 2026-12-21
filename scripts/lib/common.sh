@@ -165,7 +165,8 @@ list_processes() {
       while read -r file; do
         pid=${file#/proc/}
         pid=${pid%/cmdline}
-        printf '%s %s\n' "$pid" "$(tr '\0' ' ' <"$file" 2>/dev/null)"
+        # O processo pode sumir entre o grep e a leitura; as chaves calam também o erro do "<".
+        printf '%s %s\n' "$pid" "$({ tr '\0' ' ' <"$file"; } 2>/dev/null)"
       done || true
   else
     LC_ALL=en_US.UTF-8 ps -axww -o pid=,args= 2>/dev/null | grep -F "$ROOT/" || true
@@ -178,7 +179,7 @@ list_processes() {
 # (o padrão num shell não interativo), e uma cópia numa pasta "cópia" não se reconheceria.
 process_cmdline() {
   if [ -r "/proc/$1/cmdline" ]; then
-    tr '\0' ' ' <"/proc/$1/cmdline"
+    { tr '\0' ' ' <"/proc/$1/cmdline"; } 2>/dev/null
   else
     LC_ALL=en_US.UTF-8 ps -o args= -p "$1" 2>/dev/null
   fi

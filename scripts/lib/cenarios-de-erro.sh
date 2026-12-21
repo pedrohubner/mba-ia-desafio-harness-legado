@@ -36,7 +36,7 @@ processos() {
   if [ -r /proc/self/cmdline ]; then
     local f
     for f in /proc/[0-9]*/cmdline; do
-      tr '\0' ' ' <"$f" 2>/dev/null | grep -F -e "$COPIA/api/" -e "$COPIA/web/" | grep -v -e '^grep' -e cenarios-de-erro
+      { tr '\0' ' ' <"$f"; } 2>/dev/null | grep -F -e "$COPIA/api/" -e "$COPIA/web/" | grep -v -e '^grep' -e cenarios-de-erro
     done
   else
     LC_ALL=en_US.UTF-8 ps -axww -o args= | grep -F -e "$COPIA/api/" -e "$COPIA/web/" | grep -v -e '^grep' -e cenarios-de-erro
