@@ -59,7 +59,12 @@ async function waitHttp(url, seconds) {
 
 const commands = {
   // hash <texto>: 6 primeiros caracteres do sha256, para identificar a cópia pelo caminho.
+  // Só para textos curtos: no Linux um argumento tem no máximo 128 KiB (MAX_ARG_STRLEN).
   hash: async ([text]) => console.log(createHash('sha256').update(text).digest('hex').slice(0, 6)),
+
+  // hash-file <arquivo>: sha256 do conteúdo, lido aqui dentro. Conteúdo de arquivo nunca vai
+  // pela linha de comando (o package-lock.json da API passa de 128 KiB e o Linux recusa).
+  'hash-file': async ([file]) => console.log(createHash('sha256').update(readFileSync(file)).digest('hex')),
 
   // port-free <porta>: sai com 0 se a porta está livre.
   'port-free': async ([port]) => process.exit((await isFree(Number(port))) ? 0 : 1),

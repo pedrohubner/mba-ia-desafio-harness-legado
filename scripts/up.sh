@@ -21,7 +21,7 @@ save_state
 # 2. Dependências, só quando o package-lock.json mudou. npm ci respeita o lockfile como está.
 install_deps() {
   local pkg=$1 marker="$ROOT/$1/node_modules/.balcao-lock" sum
-  sum=$(node "$HELPERS" hash "$(cat "$ROOT/$pkg/package-lock.json")")
+  sum=$(node "$HELPERS" hash-file "$ROOT/$pkg/package-lock.json")
   if [ -f "$marker" ] && [ "$(cat "$marker")" = "$sum" ]; then
     return 0
   fi
