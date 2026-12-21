@@ -46,6 +46,9 @@ duplica a seed. Outros comandos úteis:
 - `./scripts/status.sh`: endereços e estado dos processos desta cópia.
 - `./scripts/blackbox.sh`: suíte caixa-preta contra a API desta cópia.
 - `cd api && npm test`: testes unitários (sem banco).
+- `./scripts/verificar-linux.sh`: clona o commit atual num Linux limpo (container descartável com
+  Docker próprio) e roda lá dentro o fluxo do avaliador inteiro: duas cópias, triagem, anexos,
+  caixa-preta nas duas, gates, kit, hook e derrubada. Leva uns 10 minutos (`--sem-kit` pula o kit).
 
 Para uma segunda cópia ao mesmo tempo, basta outra worktree:
 

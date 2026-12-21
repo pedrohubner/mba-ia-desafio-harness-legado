@@ -44,6 +44,7 @@ Não fixe porta nem URL, e não edite à mão as chaves que o `up.sh` regrava em
 
 - Antes de dizer que terminou: `./scripts/gates.sh` passando e, se mexeu na API, `./scripts/blackbox.sh`.
 - O hook de pre-commit roda os gates. Não use `--no-verify`.
+- Mexeu em `scripts/`, `docker-compose.yml` ou `.githooks/`? Rode `./scripts/verificar-linux.sh` (fluxo do avaliador num Linux limpo).
 - Corrija a violação. Não use supressões (`eslint-disable`, `@ts-ignore`, `@public` do knip...) nem tire arquivo da verificação.
 - Rotas, corpos, status e códigos de erro da API não mudam. Erro é sempre `{"error", "message"}`.
 - A IA fica em `AI_MODE=fake`. Um título com `[falha-ia]` força a falha da triagem.

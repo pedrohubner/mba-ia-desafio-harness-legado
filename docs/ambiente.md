@@ -74,6 +74,18 @@ seed (3 contas e 3 chamados): `./scripts/down.sh --limpar && ./scripts/up.sh`.
   `docker compose -p balcao-<id> exec db psql -U balcao -c "CREATE DATABASE balcao_test"` e
   migre com `cd api && DATABASE_URL=<DATABASE_URL_TEST> npx prisma migrate deploy`.
 
+## Verificar num Linux limpo
+
+O desenvolvimento acontece no macOS, mas o avaliador pode usar Linux, e duas falhas reais só
+aparecem lá (incidentes 5 e 6): argumento de linha de comando acima de 128 KiB e `ps` do busybox
+sem `-p`. `./scripts/verificar-linux.sh [commit]` cria um container `docker:dind` (Alpine, com
+Docker próprio e o busybox no lugar das ferramentas GNU), clona o commit a partir de um
+`git bundle` e roda `scripts/lib/fluxo-avaliador.mjs`, os passos 1 a 11 do enunciado sem o
+navegador. Cada passo imprime `[ok]` ou `[FALHOU]`, e o script sai com código diferente de zero
+se algum falhar. `--manter` deixa o container de pé para investigar
+(`docker exec -it <nome> bash`). O mesmo verificador roda no macOS num clone descartável:
+`node scripts/lib/fluxo-avaliador.mjs <pasta-do-clone>`.
+
 ## Problemas comuns
 
 | Sintoma | O que fazer |

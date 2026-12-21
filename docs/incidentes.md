@@ -72,3 +72,38 @@ e manda ler o real na primeira linha de `./scripts/status.sh`, em vez de mostrar
 exemplo.
 
 **Commit:** `9745f3e` (harness: caixa-preta avisa que sujou o banco da cópia ...).
+
+## 5. A subida parava no Linux com `Argument list too long`
+
+**O que aconteceu.** O avaliador rodou `./scripts/up.sh` num clone limpo no Linux e a subida
+parou na linha 24. Para saber se precisava rodar `npm ci`, o agente calculava o hash do
+`package-lock.json` passando o conteúdo inteiro do arquivo como argumento:
+`node helpers.mjs hash "$(cat api/package-lock.json)"`. O arquivo da API tem 209 KiB, e o Linux
+aceita no máximo 128 KiB por argumento (`MAX_ARG_STRLEN`). O macOS aceita, então todos os testes
+locais, inclusive o do clone limpo, passaram. O agente nunca tinha subido o projeto num Linux.
+
+**Mudança no harness.** O `helpers.mjs` ganhou `hash-file <arquivo>`, que lê o arquivo dentro do
+Node, e o `up.sh` usa esse comando. O comentário do `hash` avisa que ele é só para textos curtos.
+A causa de fundo era testar só no sistema do agente, e isso também mudou: o novo
+`./scripts/verificar-linux.sh` clona o commit num container Linux descartável e roda lá o fluxo
+inteiro do avaliador (`scripts/lib/fluxo-avaliador.mjs`). O `AGENTS.md` manda rodá-lo depois de
+mexer em `scripts/`, no compose ou no hook. Ele reproduziu esse erro antes da correção e achou
+o incidente 6.
+
+**Commit:** `ea6f148` (harness: up.sh não passa o package-lock.json pela linha de comando ...).
+
+## 6. No Linux mínimo, o `down.sh` não encerrava nada
+
+**O que aconteceu.** Com o incidente 5 corrigido, a primeira execução do
+`./scripts/verificar-linux.sh` mostrou outra falha que só existe fora do macOS. O agente
+reconhecia os processos da cópia com `ps -o command= -p <pid>`, mas o `ps` do busybox (Alpine e
+imagens mínimas) não aceita `-p` nem o campo `command`. A verificação sempre falhava: o `up.sh`
+dava o worker como fora do ar, uma segunda subida não encerrava os processos da primeira, que
+ficavam duplicados em outras portas, e o `down.sh` não derrubava nada.
+
+**Mudança no harness.** O `owned_pid` (em `scripts/lib/common.sh`) lê a linha de comando de
+`/proc/<pid>/cmdline` no Linux e usa `ps -o args=` só no macOS. O passo 9 do
+`fluxo-avaliador.mjs` confere que, depois do `down.sh` das duas cópias, não sobra nenhum processo
+nem container.
+
+**Commit:** `03fe382` (harness: down.sh e up.sh reconhecem os próprios processos no Linux sem procps).
