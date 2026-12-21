@@ -13,6 +13,17 @@ const B = path.join(path.dirname(A), 'copia-b')
 const semKit = process.argv.includes('--sem-kit')
 const falhas = []
 
+// Se o verificador cair no meio, as duas cópias não podem ficar no ar.
+let derrubadas = false
+process.on('exit', () => {
+  if (derrubadas) return
+  for (const copia of [B, A]) if (existsSync(path.join(copia, 'scripts/down.sh'))) spawnSync('bash', ['-c', './scripts/down.sh'], { cwd: copia, stdio: 'ignore' })
+})
+process.on('uncaughtException', (err) => {
+  console.log(`[FALHOU] verificador interrompido: ${err.stack || err}`)
+  process.exit(1)
+})
+
 function sh(cwd, cmd, { quiet = false } = {}) {
   const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }
   const r = spawnSync('bash', ['-c', cmd], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -33,10 +44,19 @@ function estado(copia) {
   return { ...kv, api: `http://localhost:${kv.API_PORT}`, web: `http://localhost:${kv.WEB_PORT}` }
 }
 
+// Repete em erro de rede: o fetch do Node reaproveita conexões keep-alive, e uma que a API já
+// fechou por ociosidade dá ECONNRESET num POST, que ele não reenvia sozinho.
 async function http(url, opts = {}) {
-  const res = await fetch(url, opts)
-  const text = await res.text()
-  return { status: res.status, body: text ? JSON.parse(text) : null }
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      const res = await fetch(url, { ...opts, keepalive: false, headers: { ...opts.headers, Connection: 'close' } })
+      const text = await res.text()
+      return { status: res.status, body: text ? JSON.parse(text) : null }
+    } catch (err) {
+      if (tentativa >= 3) throw err
+      await new Promise((res) => setTimeout(res, 500))
+    }
+  }
 }
 
 async function login(api, email, password) {
@@ -160,6 +180,7 @@ r = sh(B, './scripts/up.sh', { quiet: true })
 passo('9. a B sobe de novo', r.code === 0, r.code === 0 ? '' : r.out.slice(-800))
 sh(B, './scripts/down.sh', { quiet: true })
 sh(A, './scripts/down.sh', { quiet: true })
+derrubadas = true
 const resto = sh(A, `ps -eo args | grep -E "${path.dirname(A)}/copia-(a|b)/" | grep -v -e grep -e fluxo-avaliador`, { quiet: true }).out.trim()
 const containers = sh(A, 'docker ps -q --filter name=balcao-copia', { quiet: true }).out.trim()
 passo('9. down das duas não deixa processo nem container', resto === '' && containers === '', `${resto} ${containers}`.trim())
