@@ -160,7 +160,7 @@ r = sh(B, './scripts/up.sh', { quiet: true })
 passo('9. a B sobe de novo', r.code === 0, r.code === 0 ? '' : r.out.slice(-800))
 sh(B, './scripts/down.sh', { quiet: true })
 sh(A, './scripts/down.sh', { quiet: true })
-const resto = sh(A, `ps -eo args | grep -E "${path.dirname(A)}/copia-(a|b)/" | grep -v grep`, { quiet: true }).out.trim()
+const resto = sh(A, `ps -eo args | grep -E "${path.dirname(A)}/copia-(a|b)/" | grep -v -e grep -e fluxo-avaliador`, { quiet: true }).out.trim()
 const containers = sh(A, 'docker ps -q --filter name=balcao-copia', { quiet: true }).out.trim()
 passo('9. down das duas não deixa processo nem container', resto === '' && containers === '', `${resto} ${containers}`.trim())
 
